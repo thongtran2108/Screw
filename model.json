@@ -1,0 +1,35 @@
+{
+  "trained": true,
+  "train_roi": [
+    299,
+    32,
+    79,
+    79
+  ],
+  "origin_x": 39.5,
+  "origin_y": 39.5,
+  "pattern_w": 79,
+  "pattern_h": 79,
+  "extra_refs": [],
+  "edge_count": 617,
+  "model_hash": "662b7895",
+  "shape_type": "ellipse",
+  "shape_data": {
+    "x": 299,
+    "y": 32,
+    "w": 79,
+    "h": 79
+  },
+  "train_mode": "evaluate",
+  "accept_threshold": 0.5,
+  "angle_low": 0.0,
+  "angle_high": 0.0,
+  "angle_step": 5.0,
+  "scale_low": 1.0,
+  "scale_high": 1.0,
+  "scale_step": 0.1,
+  "num_results": 1,
+  "overlap_threshold": 0.5,
+  "canny_low": 50,
+  "canny_high": 150
+}
