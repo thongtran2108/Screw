@@ -137,6 +137,16 @@ def _select_ellipse_roi(window_name: str, img: np.ndarray):
 
 
 class App(customtkinter.CTk):
+    def _ui(self, fn, *args, **kwargs):
+        """Schedule fn(...) trên Tk mainloop. Worker thread an toàn.
+        Tk widget không thread-safe — gọi configure/delete/create_image từ
+        non-main thread có thể crash. `after(0, ...)` queue lên event loop
+        chạy ở main thread."""
+        try:
+            self.after(0, lambda: fn(*args, **kwargs))
+        except Exception:
+            pass
+
     def __init__(self):
         super().__init__()
         self.title('AOI TESLA')
@@ -434,7 +444,7 @@ class App(customtkinter.CTk):
     def Lock_QC(self):
         lock = self.sys.find('Lock_QC')
         check_scan = self.sys.find('check_scan')
-        self.lbl_L_R.configure(text='LOCK QC', text_color='red')
+        self._ui(self.lbl_L_R.configure, text='LOCK QC', text_color='red')
         try:
             if check_scan is True:
                 while True:
@@ -448,17 +458,17 @@ class App(customtkinter.CTk):
                     value_product_id = data_scan
                     if len(value_product_id) > 0:
                         if value_product_id == lock:
-                            self.lbl_L_R.configure(text='LOADING..', text_color='black')
+                            self._ui(self.lbl_L_R.configure, text='LOADING..', text_color='black')
                             self.ser_motor.close()
                             return True
                         else:
-                            self.btn_nof.configure(text='Sai mã QC', text_color='red')
+                            self._ui(self.btn_nof.configure, text='Sai mã QC', text_color='red')
             else:
-                self.btn_nof.configure(text='Khong ket noi Scan', text_color='red')
-                self.lbl_L_R.configure(text='LOADING..', text_color='black')
+                self._ui(self.btn_nof.configure, text='Khong ket noi Scan', text_color='red')
+                self._ui(self.lbl_L_R.configure, text='LOADING..', text_color='black')
                 return True
         except Exception as ex:
-            self.btn_nof.configure(text='Error QC: {}'.format(str(ex)), text_color='red')
+            self._ui(self.btn_nof.configure, text='Error QC: {}'.format(str(ex)), text_color='red')
 
     def _patmax_detect_screws(self, img_bgr: np.ndarray):
         """Tìm screws bằng PatQuick. Trả (accepted, rejected) — 2 list dict
@@ -598,9 +608,9 @@ class App(customtkinter.CTk):
                         color=(0, 255, 0), thickness=3)
             if self.check_sample is False:
                 self.count_OK += 1
-                self.count_ok.configure(text='OK: ' + str(self.count_OK))
+                self._ui(self.count_ok.configure, text='OK: ' + str(self.count_OK))
                 self.sys_quantity.replace(str(self.count_OK), 'OK')
-            self.lbl_OK_NG.configure(text='OK', text_color='green')
+            self._ui(self.lbl_OK_NG.configure, text='OK', text_color='green')
             self.result = 1
         else:
             cv2.putText(self.img, "NG", org=(600, 180),
@@ -608,35 +618,41 @@ class App(customtkinter.CTk):
                         color=(0, 0, 255), thickness=3)
             if self.check_sample is False:
                 self.count_NG += 1
-                self.count_ng.configure(text='NG: ' + str(self.count_NG))
+                self._ui(self.count_ng.configure, text='NG: ' + str(self.count_NG))
                 self.sys_quantity.replace(str(self.count_NG), 'NG')
-            self.lbl_OK_NG.configure(text='NG', text_color='red')
+            self._ui(self.lbl_OK_NG.configure, text='NG', text_color='red')
             self.result = 10
 
         if self.check_sample is False:
             self.count_Total += 1
-            self.count_total.configure(text='Total: ' + str(self.count_Total))
+            self._ui(self.count_total.configure, text='Total: ' + str(self.count_Total))
             self.sys.replace('False', 'Test_sample')
 
-    def display_canvas_L(self, moment1, moment2, moment3):
-        self.AOI(moment1, moment2, moment3)
-        img_print = cv2.resize(self.img, (self.canvas_L.winfo_width(), self.canvas_L.winfo_height()))
+    def _update_canvas(self, canvas, photo_attr: str):
+        """Vẽ self.img lên canvas. PHẢI chạy trên Tk mainloop (Tk widget
+        không thread-safe). Called via self.after() từ worker thread."""
+        cw = max(1, canvas.winfo_width())
+        ch = max(1, canvas.winfo_height())
+        img_print = cv2.resize(self.img, (cw, ch))
         img_print = cv2.cvtColor(img_print, cv2.COLOR_RGB2BGR)
-        self.photo_L = ImageTk.PhotoImage(image=Image.fromarray(img_print))
-        self.canvas_L.create_image(0, 0, image=self.photo_L, anchor=tkinter.NW)
+        photo = ImageTk.PhotoImage(image=Image.fromarray(img_print))
+        # Giữ reference (PhotoImage GC ngay nếu không bind) — `setattr` lên
+        # self để Tk không nuốt mất ảnh.
+        setattr(self, photo_attr, photo)
+        canvas.create_image(0, 0, image=photo, anchor=tkinter.NW)
+
+    def display_canvas_L(self, moment1, moment2, moment3):
+        # AOI() chạy worker thread (heavy: PatMax detect ~100-500ms). Các Tk
+        # widget update bên trong AOI() đã được wrap bằng self._ui().
+        self.AOI(moment1, moment2, moment3)
+        self.after(0, lambda: self._update_canvas(self.canvas_L, 'photo_L'))
 
     def display_canvas_R(self, moment1, moment2, moment3):
         self.AOI(moment1, moment2, moment3)
-        img_print = cv2.resize(self.img, (self.canvas_R.winfo_width(), self.canvas_R.winfo_height()))
-        img_print = cv2.cvtColor(img_print, cv2.COLOR_RGB2BGR)
-        self.photo_R = ImageTk.PhotoImage(image=Image.fromarray(img_print))
-        self.canvas_R.create_image(0, 0, image=self.photo_R, anchor=tkinter.NW)
+        self.after(0, lambda: self._update_canvas(self.canvas_R, 'photo_R'))
 
     def display_canvas_T(self, moment1, moment2, moment3):
         self.AOI(moment1, moment2, moment3)
-        img_print = cv2.resize(self.img, (self.canvas_R.winfo_width(), self.canvas_R.winfo_height()))
-        img_print = cv2.cvtColor(img_print, cv2.COLOR_RGB2BGR)
-        self.photo_R = ImageTk.PhotoImage(image=Image.fromarray(img_print))
-        self.canvas_R.create_image(0, 0, image=self.photo_R, anchor=tkinter.NW)
+        self.after(0, lambda: self._update_canvas(self.canvas_R, 'photo_R'))
 
 # App().mainloop()
