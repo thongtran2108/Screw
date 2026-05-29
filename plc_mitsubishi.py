@@ -205,6 +205,51 @@ class MitsubishiPLC:
     def write_bit(self, device, value):
         return self.write_bits(device, [1 if value else 0])
 
+    # ------------------------------------------------------------------ #
+    #  SỐ FLOAT (REAL - 32 bit) và SỐ NGUYÊN 32 bit (DWORD)              #
+    #  -> chiếm 2 thanh ghi D liên tiếp (vd D100 = D100 + D101)          #
+    #  Thứ tự word của Mitsubishi: word THẤP nằm trước (little endian)   #
+    # ------------------------------------------------------------------ #
+    def read_float(self, device, count=1):
+        """Đọc số thực 32-bit. count = số float cần đọc (mỗi float = 2 word)."""
+        words = self.read_words(device, count * 2)
+        result = []
+        for i in range(0, len(words), 2):
+            raw = struct.pack('<HH', words[i], words[i + 1])  # word thấp trước
+            result.append(struct.unpack('<f', raw)[0])
+        return result[0] if count == 1 else result
+
+    def write_float(self, device, values):
+        """Ghi số thực 32-bit. values: float hoặc list float."""
+        if isinstance(values, (int, float)):
+            values = [values]
+        words = []
+        for v in values:
+            lo, hi = struct.unpack('<HH', struct.pack('<f', float(v)))
+            words += [lo, hi]
+        return self.write_words(device, words)
+
+    def read_dword(self, device, count=1, signed=True):
+        """Đọc số nguyên 32-bit (DWORD/DINT). Mỗi số = 2 word."""
+        words = self.read_words(device, count * 2)
+        fmt = '<i' if signed else '<I'
+        result = []
+        for i in range(0, len(words), 2):
+            raw = struct.pack('<HH', words[i], words[i + 1])
+            result.append(struct.unpack(fmt, raw)[0])
+        return result[0] if count == 1 else result
+
+    def write_dword(self, device, values, signed=True):
+        """Ghi số nguyên 32-bit (DWORD/DINT). values: int hoặc list int."""
+        if isinstance(values, int):
+            values = [values]
+        fmt = '<i' if signed else '<I'
+        words = []
+        for v in values:
+            lo, hi = struct.unpack('<HH', struct.pack(fmt, int(v)))
+            words += [lo, hi]
+        return self.write_words(device, words)
+
 
 # ---------------------------------------------------------------------- #
 #  Hàm tiện dụng (dùng nhanh như plc_panasonic.py)                       #
@@ -248,3 +293,15 @@ if __name__ == '__main__':
         # Bit M0
         plc.write_bit('M0', 1)
         print('M0 =', plc.read_bit('M0'))
+
+        # Số float (REAL) - chiếm 2 word D300+D301
+        plc.write_float('D300', 3.14)
+        print('D300 (float) =', plc.read_float('D300'))
+
+        # Nhiều float liên tiếp D310, D312, D314
+        plc.write_float('D310', [1.5, -2.25, 100.75])
+        print('D310 (3 float) =', plc.read_float('D310', 3))
+
+        # Số nguyên 32-bit (DINT) D400+D401
+        plc.write_dword('D400', 123456)
+        print('D400 (dword) =', plc.read_dword('D400'))
